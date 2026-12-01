@@ -311,7 +311,7 @@
         <label for="invRole">Role</label>
         <select id="invRole"><option value="usher">Usher — can scan QR codes only</option><option value="admin">Admin — full access to member data</option><option value="giftaid:leicester">Gift Aid only — Leicester declarations</option><option value="giftaid:london">Gift Aid only — London declarations</option><option value="giftaid:">Gift Aid only — both churches</option></select>
         <p class="muted" style="font-size:.84rem;margin:6px 0 0">Gift Aid logins see the Gift Aid tab only, with no access to member records.</p>
-        <p style="margin-top:12px"><button class="btn small" id="invBtn">Create setup link</button></p>
+        <p style="margin-top:12px"><button class="btn small" id="invBtn">Send invite</button> <span class="muted" style="font-size:.84rem">They'll get an email with their setup link and how to sign in.</span></p>
         <div id="invOut"></div>
       </div>
       <div class="card">
@@ -1190,8 +1190,22 @@ $("#invBtn").onclick = async () => {
   const { data, error } = await sb.from("staff_invites").insert({ email, full_name: $("#invName").value.trim() || null, role: invRole, branch: invRole === "giftaid" ? invBranch || null : null }).select("token").single();
   if (error) { $("#invOut").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
   const link = `${SNL.base()}setup.html?t=${data.token}`;
-  $("#invOut").innerHTML = `<div class="msg ok">Send this link to ${esc(email)} (valid 14 days, one use):</div><div class="linkbox"><input readonly value="${esc(link)}" id="invLink"><button class="btn small" id="copyInv">Copy</button></div>`;
+  $("#invOut").innerHTML = `<div class="msg">Sending the invite email to ${esc(email)}…</div>`;
+  let sent = false, why = "";
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SNL.SUPABASE_URL + "/functions/v1/staff-invite-email", { method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SNL.SUPABASE_KEY, Authorization: "Bearer " + session.access_token },
+      body: JSON.stringify({ token: data.token }) });
+    const out = await r.json().catch(() => ({})); sent = r.ok && out.ok; why = out.error || "";
+  } catch { why = "We couldn't send the email."; }
+  $("#invOut").innerHTML = (sent
+    ? `<div class="msg ok"><b>Invite emailed to ${esc(email)}.</b> It has their setup link, how to sign in and what they can access. The link works once and lasts 14 days.</div>
+       <details style="margin-top:8px"><summary class="muted" style="cursor:pointer;font-size:.86rem">Email not arrived? Copy the link instead</summary>`
+    : `<div class="msg err">${esc(why || "We couldn't send the email.")} Send them this link yourself (valid 14 days, one use):</div><div>`) +
+    `<div class="linkbox"><input readonly value="${esc(link)}" id="invLink"><button class="btn small" id="copyInv">Copy</button></div>${sent ? "</details>" : "</div>"}`;
   $("#copyInv").onclick = () => { navigator.clipboard.writeText(link); $("#copyInv").textContent = "Copied"; };
+  if (sent) { $("#invEmail").value = ""; $("#invName").value = ""; }
 };
 
 $("#addViaForm").href = SNL.PUBLIC_URL;

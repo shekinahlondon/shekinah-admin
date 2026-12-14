@@ -219,6 +219,35 @@
       </div>
     </section>
 
+    <!-- VISITORS (Plan Your Visit) -->
+    <section data-tab="visitors" class="hidden">
+      <div class="grid4" id="vStats"></div>
+      <div class="card" style="margin-top:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0">Expected on <span id="vSunLabel"></span> <span class="countpill" id="vSunCount">0</span></h3>
+          <input id="vSun" type="date" style="flex:0 1 180px">
+        </div>
+        <p class="muted" style="margin:6px 0 0;font-size:.88rem">Share this list with whoever is welcoming at the door, so someone is ready for each person.</p>
+        <div id="vSunList"></div>
+      </div>
+      <div class="card">
+        <div class="toolbar" style="margin:0">
+          <input id="vq" placeholder="Search name, phone, email…">
+          <select id="vStatus"><option value="open">Still to follow up</option><option value="">All</option><option value="new">New</option><option value="contacted">Contacted</option><option value="confirmed">Confirmed</option><option value="attended">Came</option><option value="not_coming">Not coming</option></select>
+          <button class="btn ghost small" id="vCsv">Export</button>
+        </div>
+        <div id="vList"></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0">How the adverts are doing</h3>
+          <select id="vPeriod" style="flex:0 1 180px"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="">All time</option></select>
+        </div>
+        <div class="scroll" id="vResults" style="margin-top:10px"></div>
+        <p class="muted" style="font-size:.84rem;margin:10px 0 0">"Came" is ticked automatically when a visitor fills in the first-timer form with the same phone or email, or when you mark it here. Add <b>?utm_source=instagram</b> or <b>?utm_source=facebook</b> (and <b>&amp;utm_campaign=…</b>) to the advert link to see each advert separately. Enquiries from people who never come are deleted automatically 3 months after their planned date.</p>
+      </div>
+    </section>
+
     <!-- FOLLOW-UP -->
     <section data-tab="followup" class="hidden">
       <div class="toolbar">
@@ -281,6 +310,17 @@
         <label for="fuAfter">Show someone in "We missed you" after they miss</label>
         <select id="fuAfter" style="max-width:260px"><option value="1">1 Sunday</option><option value="2">2 Sundays in a row</option><option value="3">3 Sundays in a row</option><option value="4">4 Sundays in a row</option></select>
         <p style="margin-top:12px"><button class="btn small" id="saveFu">Save</button> <span id="fuSaveMsg"></span></p>
+      </div>
+      <div class="card">
+        <h3>Plan Your Visit messages</h3>
+        <p class="muted" style="font-size:.86rem;margin-top:0">{first_name} becomes the visitor's first name, {when} the Sunday they chose, and {my_name} the name of the person sending.</p>
+        <label for="vWelcomeText">Welcome message (within 24 hours)</label>
+        <textarea id="vWelcomeText" rows="6"></textarea>
+        <label for="vReminderText">Saturday reminder</label>
+        <textarea id="vReminderText"></textarea>
+        <label for="vAfterText">After their visit</label>
+        <textarea id="vAfterText"></textarea>
+        <p style="margin-top:12px"><button class="btn small" id="saveV">Save</button> <span id="vSaveMsg"></span></p>
       </div>
       <div class="card">
         <h3>Birthday card & messages</h3>
@@ -356,7 +396,7 @@ function csv(name, rows) {
 }
 const qrUrl = (text) => { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(8, 2); };
 
-let giftAid = [], gaScope = "all";
+let giftAid = [], gaScope = "all", visits = [], team = [];
 const BRANCH = { london: "London", leicester: "Leicester" };
 async function loadGiftAidOnly() {
   const [g, s] = await Promise.all([sb.from("gift_aid_declarations").select("*").order("declared_at", { ascending: false }), sb.from("settings").select("*")]);
@@ -382,7 +422,7 @@ async function boot() {
   $("#loginView").classList.add("hidden"); $("#appView").classList.remove("hidden");
   $("#whoName").textContent = `${me.email} · ${role === "giftaid" ? "Gift Aid" : role}`;
   if (role === "giftaid") { const { data: info } = await sb.rpc("my_staff_info"); gaScope = info?.branch || "all"; }
-  const tabs = role === "giftaid" ? [["giftaid", "Gift Aid"]] : role === "admin" ? [["home", "Home"], ["scan", "Scan"], ["members", "Members"], ["children", "Children"], ["giftaid", "Gift Aid"], ["attendance", "Attendance"], ["followup", "Follow-up"], ["settings", "Settings"]] : [["scan", "Scan"]];
+  const tabs = role === "giftaid" ? [["giftaid", "Gift Aid"]] : role === "admin" ? [["home", "Home"], ["scan", "Scan"], ["members", "Members"], ["children", "Children"], ["giftaid", "Gift Aid"], ["attendance", "Attendance"], ["followup", "Follow-up"], ["visitors", "Visitors"], ["settings", "Settings"]] : [["scan", "Scan"]];
   $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join("");
   $("#tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) go(b.dataset.k); };
   if (role === "giftaid") {
@@ -404,12 +444,12 @@ function go(k) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
   history.replaceState(null, "", "#" + k);
   if (k !== "scan") stopCam();
-  ({ home: renderHome, members: renderMembers, attendance: renderAttendance, followup: renderFollowup, children: renderChildren, giftaid: renderGiftAid, settings: renderSettings }[k] || (() => {}))();
+  ({ home: renderHome, members: renderMembers, attendance: renderAttendance, followup: renderFollowup, visitors: renderVisitors, children: renderChildren, giftaid: renderGiftAid, settings: renderSettings }[k] || (() => {}))();
 }
 
 async function loadAll() {
   const since = addDays(ldn(), -400);
-  const [m, t, a, s, f, c, g] = await Promise.all([
+  const [m, t, a, s, f, c, g, vp, st] = await Promise.all([
     sb.from("members").select("*").order("created_at", { ascending: false }),
     sb.from("teams").select("*").order("sort_order"),
     sb.from("attendance").select("member_id,service_date,checked_in_at,method").gte("service_date", since).order("checked_in_at"),
@@ -417,8 +457,10 @@ async function loadAll() {
     sb.from("followups").select("member_id,kind,service_date,status,sent_at").gte("sent_at", since),
     sb.from("children").select("*").order("date_of_birth"),
     sb.from("gift_aid_declarations").select("*").order("declared_at", { ascending: false }),
+    sb.from("visit_plans").select("*").order("created_at", { ascending: false }),
+    sb.from("staff").select("user_id,full_name,email,role").in("role", ["admin", "usher"]),
   ]);
-  giftAid = g.data || [];
+  giftAid = g.data || []; visits = vp.data || []; team = st.data || [];
   members = m.data || []; teams = t.data || []; attendance = a.data || []; followups = f.data || []; children = c.data || [];
   settings = Object.fromEntries((s.data || []).map((r) => [r.key, r.value]));
   const paths = members.map((x) => x.photo_path).filter((p) => p && !photoUrls[p]);
@@ -877,6 +919,140 @@ async function gaPdf(d) {
   doc.save(`Gift-Aid-${safe(d.first_name)}-${safe(d.last_name)}-${(d.declared_at || "").slice(0, 10)}.pdf`);
 }
 
+// ===== VISITORS (Plan Your Visit) =====
+const V_STATUS = { new: ["New", "type-first"], contacted: ["Contacted", "type-returning"], confirmed: ["Confirmed", "type-member"], attended: ["Came ✓", "first_timer"], not_coming: ["Not coming", ""] };
+const V_DEFAULTS = {
+  welcome: "Hello {first_name},\n\nThank you for planning your visit to Shekinah Nation London! We are excited to have you join us {when}.\n\nMy name is {my_name}, and I'll be happy to help with anything you need ahead of your visit.\n\nWe meet at 10am at Vue Cinema, Westfield Stratford (Screen 7). Please feel free to reach out with any questions about the service, location or getting here.\n\nWe look forward to welcoming you! ❤️",
+  reminder: "Hi {first_name}, just a reminder that we're looking forward to seeing you tomorrow at 10am at Vue Cinema, Westfield Stratford (Screen 7). Parking is available at Westfield, and our welcome team will be there to greet you. See you soon! 😊 – {my_name}, Shekinah Nation London",
+  after: "Hi {first_name}, it was so lovely to have you with us on Sunday! Thank you for coming. How did you find it? If you have any questions, or would like to get more connected, I'm here for you. – {my_name}, Shekinah Nation London",
+};
+const myName = () => { const t = team.find((x) => x.user_id === me.id); return (t?.full_name || "").split(" ")[0] || "the Shekinah Nation London team"; };
+const vWhen = (v) => v.visit_date ? `on Sunday ${nice(v.visit_date, { day: "numeric", month: "long" })}` : "on Sunday";
+const vText = (kind, v) => (settings[`visit_${kind}_msg`] || V_DEFAULTS[kind]).replace(/\{first_name\}/g, v.first_name).replace(/\{when\}/g, vWhen(v)).replace(/\{my_name\}/g, myName());
+const nextSunday = () => { const d = new Date(ldn() + "T12:00:00"); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return d.toISOString().slice(0, 10); };
+const cameBack = (v) => v.member_id && new Set(attendance.filter((a) => a.member_id === v.member_id).map((a) => a.service_date)).size >= 2;
+const vSource = (v) => v.utm?.campaign ? `${v.heard_from || v.utm.source || "Advert"} · ${v.utm.campaign}` : v.heard_from || (v.utm?.source ? v.utm.source : "Not given");
+const staffName = (id) => { const t = team.find((x) => x.user_id === id); return t ? (t.full_name || t.email) : ""; };
+
+function vCard(v, compact) {
+  const [lab, cls] = V_STATUS[v.status] || [v.status, ""];
+  const wa = `https://wa.me/${waNum(v.phone)}?text=`;
+  const sunday = v.visit_date ? `${nice(v.visit_date, { weekday: "short", day: "numeric", month: "short" })}` : "Not decided";
+  const isPast = v.visit_date && v.visit_date < ldn();
+  const who = [v.party?.length ? v.party.join(", ") : "", v.children_count ? `${v.children_count} child${v.children_count > 1 ? "ren" : ""}` : ""].filter(Boolean).join(" · ");
+  const msgBtn = v.status === "attended" ? ["after", "Send after-visit message"] : v.status === "new" ? ["welcome", "Send welcome on WhatsApp"] : ["reminder", "Send Saturday reminder"];
+  return `<div class="furow" data-vid="${v.id}">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div><b style="font-size:1rem">${esc(v.first_name)} ${esc(v.last_name)}</b> <span class="pill ${cls}">${lab}</span>
+        <div class="muted" style="font-size:.84rem;margin-top:3px">${esc(sunday)}${isPast && v.status !== "attended" ? " (passed)" : ""} · prefers ${esc(v.contact_pref)} · ${esc(v.phone)}${v.email ? ` · ${esc(v.email)}` : ""}</div>
+        ${who ? `<div style="font-size:.86rem;margin-top:4px">With: ${esc(who)}</div>` : ""}
+        ${v.help?.length && !(v.help.length === 1 && v.help[0] === "Nothing at the moment") ? `<div style="font-size:.86rem;margin-top:2px"><b>Help with:</b> ${esc(v.help.join(", "))}</div>` : ""}
+        ${v.questions ? `<div style="font-size:.86rem;margin-top:2px"><b>Question:</b> ${esc(v.questions)}</div>` : ""}
+        ${compact ? "" : `<div class="muted" style="font-size:.8rem;margin-top:4px">Planned ${nice(v.created_at.slice(0, 10), { day: "numeric", month: "short" })} via ${esc(vSource(v))}${v.member_id ? ` · <span class="click-cell" data-open="${v.member_id}">open member record</span>` : ""}</div>`}
+      </div>
+      ${compact ? "" : `<select data-vassign style="flex:0 1 190px"><option value="">Assign to…</option>${team.map((t) => `<option value="${t.user_id}" ${t.user_id === v.assigned_to ? "selected" : ""}>${esc(t.full_name || t.email)}</option>`).join("")}</select>`}
+    </div>
+    <div class="fuact" style="margin-top:10px">
+      ${v.status === "not_coming" ? "" : `<a class="btn small" href="${wa}${encodeURIComponent(vText(msgBtn[0], v))}" target="_blank" rel="noopener" data-vmsg="${msgBtn[0]}">${msgBtn[1]}</a>`}
+      <a class="btn ghost small" href="tel:${esc(v.phone)}" data-vcall="1">Call</a>
+      ${compact ? "" : `
+      ${v.status !== "confirmed" && v.status !== "attended" ? `<button class="btn ghost small" data-vset="confirmed">Confirmed</button>` : ""}
+      ${v.status !== "attended" ? `<button class="btn ghost small" data-vset="attended">Came</button>` : ""}
+      ${v.status !== "not_coming" ? `<button class="btn ghost small" data-vset="not_coming">Not coming</button>` : `<button class="btn ghost small" data-vset="contacted">Reopen</button>`}
+      <button class="linkbtn" data-vnotes="1">${v.notes || v.next_action ? "Notes ✎" : "Add notes"}</button>`}
+    </div>
+    ${v.notes || v.next_action ? `<div class="muted" style="font-size:.84rem;margin-top:8px;white-space:pre-wrap">${v.next_action ? `<b>Next:</b> ${esc(v.next_action)}\n` : ""}${esc(v.notes || "")}</div>` : ""}
+    ${v.assigned_to && compact ? `<div class="muted" style="font-size:.8rem;margin-top:6px">Looked after by ${esc(staffName(v.assigned_to))}</div>` : ""}
+  </div>`;
+}
+function renderVisitors() {
+  if (!$("#vSun").value) $("#vSun").value = nextSunday();
+  const sun = $("#vSun").value;
+  const expected = visits.filter((v) => v.visit_date === sun && v.status !== "not_coming");
+  const open = visits.filter((v) => ["new", "contacted", "confirmed"].includes(v.status) && (!v.visit_date || v.visit_date >= addDays(ldn(), -7)));
+  const monthAgo = addDays(ldn(), -30);
+  const recent = visits.filter((v) => v.created_at.slice(0, 10) >= monthAgo);
+  $("#vStats").innerHTML = [[expected.length, `Expected ${sun === nextSunday() ? "this Sunday" : nice(sun, { day: "numeric", month: "short" })}`],
+    [visits.filter((v) => v.status === "new").length, "Waiting for a first message"],
+    [recent.length, "Visits planned (30 days)"], [recent.filter((v) => v.status === "attended").length, "Came (30 days)"]]
+    .map(([n, l]) => `<div class="stat"><div class="v">${n}</div><div class="l">${l}</div></div>`).join("");
+  $("#vSunLabel").textContent = nice(sun, { weekday: "long", day: "numeric", month: "long" });
+  $("#vSunCount").textContent = expected.length;
+  $("#vSunList").innerHTML = expected.length ? expected.map((v) => vCard(v, true)).join("") : '<p class="muted" style="margin-top:10px">Nobody has planned a visit for this Sunday yet.</p>';
+
+  const q = $("#vq").value.trim().toLowerCase(), st = $("#vStatus").value;
+  const rows = (st === "open" ? open : st ? visits.filter((v) => v.status === st) : visits)
+    .filter((v) => !q || [v.first_name, v.last_name, `${v.first_name} ${v.last_name}`, v.phone, v.email].some((x) => (x || "").toLowerCase().includes(q)));
+  $("#vList").innerHTML = rows.length ? rows.map((v) => vCard(v, false)).join("") : `<p class="muted" style="margin-top:10px">${visits.length ? "Nobody matches." : "No visits planned yet. They'll appear here as soon as someone fills in the Plan Your Visit form."}</p>`;
+
+  // Results by source
+  const per = $("#vPeriod").value, from = per ? addDays(ldn(), -per) : "0000";
+  const inP = visits.filter((v) => v.created_at.slice(0, 10) >= from);
+  const groups = {};
+  inP.forEach((v) => { (groups[vSource(v)] ||= []).push(v); });
+  const line = (name, list) => { const c = list.filter((v) => v.contacted_at || ["contacted", "confirmed", "attended"].includes(v.status)).length, a = list.filter((v) => v.status === "attended").length, r = list.filter(cameBack).length;
+    return `<tr><td>${esc(name)}</td><td>${list.length}</td><td>${c}</td><td>${a}${list.length ? ` <span class="muted">(${Math.round((a / list.length) * 100)}%)</span>` : ""}</td><td>${r}</td></tr>`; };
+  $("#vResults").innerHTML = inP.length ? `<table class="tbl"><tr><th>Where they came from</th><th>Planned a visit</th><th>Contacted</th><th>Came</th><th>Came back</th></tr>
+    ${Object.entries(groups).sort((x, y) => y[1].length - x[1].length).map(([k, l]) => line(k, l)).join("")}${Object.keys(groups).length > 1 ? line("Total", inP).replace("<tr>", '<tr style="font-weight:700">') : ""}</table>` : '<p class="muted">No visits planned in this period yet.</p>';
+
+  const tb = document.querySelector('#tabs button[data-k="visitors"]'); const n = visits.filter((v) => v.status === "new").length;
+  if (tb) tb.textContent = n ? `Visitors (${n})` : "Visitors";
+}
+["#vq", "#vStatus", "#vSun", "#vPeriod"].forEach((sel) => $(sel).addEventListener("input", renderVisitors));
+async function vUpdate(v, patch) {
+  const { error } = await sb.from("visit_plans").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", v.id);
+  if (error) { alert("Couldn't save: " + error.message); return false; }
+  Object.assign(v, patch); renderVisitors(); return true;
+}
+document.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-vid]"); if (!row) return;
+  const v = visits.find((x) => x.id === row.dataset.vid); if (!v) return;
+  const now = new Date().toISOString();
+  const msg = e.target.closest("[data-vmsg]"), call = e.target.closest("[data-vcall]"), set = e.target.closest("[data-vset]"), notes = e.target.closest("[data-vnotes]");
+  if (msg || call) {
+    const patch = { contacted_at: v.contacted_at || now };
+    if (v.status === "new") patch.status = "contacted";
+    if (!v.assigned_to) patch.assigned_to = me.id;
+    if (msg?.dataset.vmsg === "after") patch.after_followup_at = now;
+    setTimeout(() => vUpdate(v, patch), 300); // let WhatsApp / the call open first
+  } else if (set) {
+    const s = set.dataset.vset, patch = { status: s };
+    if (s === "confirmed") patch.confirmed_at = now;
+    if (s === "attended") patch.attended_at = v.attended_at || now;
+    vUpdate(v, patch);
+  } else if (notes) {
+    $("#modalBox").innerHTML = `<h2 style="margin-top:0">Notes for ${esc(v.first_name)} ${esc(v.last_name)}</h2>
+      <form id="vnf"><label>Next action</label><input name="next" value="${esc(v.next_action || "")}" placeholder="e.g. Call on Thursday evening">
+      <label>Notes</label><textarea name="notes" rows="5" placeholder="Keep it to what the team needs to welcome them. Avoid health or personal details.">${esc(v.notes || "")}</textarea>
+      <div style="display:flex;gap:10px;margin-top:14px"><button class="btn small">Save</button><button type="button" class="btn ghost small" id="vnBack">Cancel</button>
+      <button type="button" class="btn danger small" id="vnDel" style="margin-left:auto">Delete enquiry</button></div></form>`;
+    $("#modal").classList.remove("hidden");
+    $("#vnBack").onclick = closeModal;
+    $("#vnDel").onclick = async () => {
+      if (!confirm(`Delete ${v.first_name} ${v.last_name}'s enquiry? This can't be undone.`)) return;
+      const { error } = await sb.from("visit_plans").delete().eq("id", v.id);
+      if (error) return alert("Couldn't delete: " + error.message);
+      visits = visits.filter((x) => x.id !== v.id); closeModal(); renderVisitors();
+    };
+    $("#vnf").onsubmit = async (ev) => { ev.preventDefault(); const f = new FormData(ev.target);
+      if (await vUpdate(v, { next_action: (f.get("next") || "").trim() || null, notes: (f.get("notes") || "").trim() || null })) closeModal(); };
+  }
+});
+document.addEventListener("change", (e) => {
+  const sel = e.target.closest("[data-vassign]"); if (!sel) return;
+  const v = visits.find((x) => x.id === sel.closest("[data-vid]").dataset.vid);
+  if (v) vUpdate(v, { assigned_to: sel.value || null });
+});
+$("#vCsv").onclick = () => csv(`plan-your-visit-${ldn()}.csv`, [["Planned on", "First name", "Surname", "Phone", "Email", "Sunday", "Who's coming", "Children", "Contact by", "Help with", "Question", "Heard via", "Campaign", "Status", "Looked after by", "Contacted", "Came", "Came back", "Next action"],
+  ...visits.map((v) => [v.created_at.slice(0, 10), v.first_name, v.last_name, v.phone, v.email, v.visit_date || "Not decided", (v.party || []).join("; "), v.children_count, v.contact_pref, (v.help || []).join("; "), v.questions, v.heard_from || v.utm?.source, v.utm?.campaign,
+    (V_STATUS[v.status] || [v.status])[0], staffName(v.assigned_to), v.contacted_at?.slice(0, 10), v.attended_at?.slice(0, 10), cameBack(v) ? "Yes" : "No", v.next_action])]);
+$("#saveV").onclick = async () => {
+  const rows = [["visit_welcome_msg", $("#vWelcomeText").value.trim() || V_DEFAULTS.welcome], ["visit_reminder_msg", $("#vReminderText").value.trim() || V_DEFAULTS.reminder], ["visit_after_msg", $("#vAfterText").value.trim() || V_DEFAULTS.after]].map(([key, value]) => ({ key, value }));
+  const { error } = await sb.from("settings").upsert(rows);
+  if (error) { $("#vSaveMsg").innerHTML = `<span class="muted">${esc(error.message)}</span>`; return; }
+  rows.forEach((r) => (settings[r.key] = r.value)); $("#vSaveMsg").innerHTML = '<span class="muted">Saved ✓</span>';
+};
+
 function gaCancel(d) {
   if (!d) return;
   $("#modalBox").innerHTML = `<h2 style="margin-top:0">Cancel Gift Aid for ${esc(d.first_name)} ${esc(d.last_name)}?</h2>
@@ -1125,6 +1301,7 @@ async function renderSettings() {
   $("#youthLink").value = settings.youth_link || "";
   refreshInvite();
   $("#fuWelcomeText").value = settings.followup_welcome_text || DEFAULT_WELCOME;
+  $("#vWelcomeText").value = settings.visit_welcome_msg || V_DEFAULTS.welcome; $("#vReminderText").value = settings.visit_reminder_msg || V_DEFAULTS.reminder; $("#vAfterText").value = settings.visit_after_msg || V_DEFAULTS.after;
   $("#fuMissedText").value = settings.followup_missed_text || DEFAULT_MISSED;
   $("#fuAfter").value = settings.followup_missed_after || "2";
   $("#bdMsg").value = settings.birthday_message || "";
